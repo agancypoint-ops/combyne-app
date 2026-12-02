@@ -1,0 +1,4 @@
+server/data.sqlite
+shots/
+inventory/mobile-shots/
+node_modules/

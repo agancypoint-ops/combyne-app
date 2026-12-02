@@ -1,0 +1,12 @@
+{
+  "name": "combyne-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Combyne-style outfit creation app - Node (no deps) + SQLite + vanilla JS SPA",
+  "scripts": {
+    "start": "node --experimental-sqlite server/server.js"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  }
+}
