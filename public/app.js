@@ -88,7 +88,7 @@ function titleRow(title, right='') {
 function viewAuth(mode) {
   const isLogin = mode !== 'signup';
   $app.innerHTML = `<div class="screen"><div class="auth">
-    <h1>${isLogin ? 'Log in to Combyne' : 'Create your account'}</h1>
+    <h1>${isLogin ? 'Log in to الأشيك' : 'Create your account'}</h1>
     <p class="sub">${isLogin ? 'Welcome back! Log in to continue.' : 'Join the fashion community.'}</p>
     <form id="af">
       ${isLogin ? '' : `<label>Username</label><input name="username" required placeholder="ahmedhamada">`}
@@ -652,7 +652,7 @@ async function viewShop() {
   </div>${nav()}`;
 }
 function viewPremium() {
-  $app.innerHTML = `<div class="screen">${titleRow('Combyne Premium')}
+  $app.innerHTML = `<div class="screen">${titleRow('الأشيك Premium')}
     <div style="text-align:center;font-size:44px;padding:20px 0 4px;color:var(--orange)">${I.gem}</div>
     <div style="text-align:center;font-size:20px;font-weight:800">Unlock premium creation tools</div>
     <div style="padding:18px 26px;font-size:14px;line-height:2">

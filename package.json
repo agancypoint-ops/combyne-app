@@ -1,8 +1,8 @@
 {
-  "name": "combyne-app",
+  "name": "alshik-app",
   "version": "1.0.0",
   "private": true,
-  "description": "Combyne-style outfit creation app - Node (no deps) + SQLite + vanilla JS SPA",
+  "description": "Alshik (الأشيك) outfit creation app - Node (no deps) + SQLite + vanilla JS SPA",
   "scripts": {
     "start": "node --experimental-sqlite server/server.js"
   },
