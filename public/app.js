@@ -887,12 +887,16 @@ function storiesRail(groups) {
       <div class="snm">${esc(g.user.display_name.split(' ')[0])}</div>
     </div>`;
   };
-  const mineAdd = ME ? `<div class="story-c" id="addstory"><div class="ring add ${mine && mine.stories.some(s => !s.viewed) ? 'unviewed' : ''}"><img src="${ME.avatar}"><span class="add-story">+</span></div><div class="snm">Your story</div></div>` : '';
+  const mineAdd = ME ? (mine
+    ? `<div class="story-c" data-storyuser="${ME.id}"><div class="ring add ${mine.stories.some(s => !s.viewed) ? 'unviewed' : ''}"><img src="${ME.avatar}"><span class="add-story" id="addstorybadge">+</span></div><div class="snm">Your story</div></div>`
+    : `<div class="story-c" id="addstory"><div class="ring add"><img src="${ME.avatar}"><span class="add-story">+</span></div><div class="snm">Your story</div></div>`) : '';
   return `<div class="stories">${mineAdd}${others.map(circle).join('')}</div>`;
 }
 function bindStoryRail(groups) {
   const add = document.getElementById('addstory');
   if (add) add.onclick = () => storyComposer();
+  const badge = document.getElementById('addstorybadge');
+  if (badge) badge.onclick = (e) => { e.stopPropagation(); storyComposer(); };
   document.querySelectorAll('[data-storyuser]').forEach(el => el.onclick = () => {
     const g = groups.find(x => x.user.id === el.dataset.storyuser);
     if (g) viewStoryGroup(g);
