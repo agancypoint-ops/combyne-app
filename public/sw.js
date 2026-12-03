@@ -1,5 +1,5 @@
 // الأشيك service worker: app-shell cache, network-first for API.
-const CACHE = 'alshik-v1';
+const CACHE = 'alshik-v2';
 const SHELL = ['/', '/index.html', '/styles.css', '/app.js', '/logo-wordmark.png', '/icon-192.png', '/manifest.webmanifest'];
 
 self.addEventListener('install', (e) => {
