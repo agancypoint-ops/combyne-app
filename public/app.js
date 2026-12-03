@@ -883,7 +883,7 @@ function storiesRail(groups) {
   const circle = (g, isMine) => {
     const unviewed = g.stories.some(s => !s.viewed);
     return `<div class="story-c" data-storyuser="${g.user.id}">
-      <div class="ring ${unviewed ? 'unviewed' : ''}"><img src="${g.user.avatar}">${isMine ? '<span class="add-story">+</span>' : ''}</div>
+      <div class="ring ${unviewed ? 'unviewed' : ''}"><img src="${g.user.avatar}"></div>
       <div class="snm">${isMine ? 'Your story' : esc(g.user.display_name.split(' ')[0])}</div>
     </div>`;
   };
@@ -962,7 +962,7 @@ function lookTagPositions(pieces) {
   }));
 }
 function lookClip(o, ad) {
-  const tags = lookTagPositions(o.pieces || []);
+  const tags = ad ? [] : lookTagPositions(o.pieces || []);
   return `<div class="look-clip ${ad ? 'is-ad' : ''}" ${ad ? `data-lookad="${ad.id}"` : ''}>
     <div class="look-stage">
       <div class="look-anim">
