@@ -880,17 +880,15 @@ function downscaleImage(file, maxSide, cb) {
 function storiesRail(groups) {
   const mine = ME && groups.find(g => g.user.id === ME.id);
   const others = groups.filter(g => !ME || g.user.id !== ME.id);
-  const circle = (g, isMine) => {
+  const circle = (g) => {
     const unviewed = g.stories.some(s => !s.viewed);
     return `<div class="story-c" data-storyuser="${g.user.id}">
       <div class="ring ${unviewed ? 'unviewed' : ''}"><img src="${g.user.avatar}"></div>
-      <div class="snm">${isMine ? 'Your story' : esc(g.user.display_name.split(' ')[0])}</div>
+      <div class="snm">${esc(g.user.display_name.split(' ')[0])}</div>
     </div>`;
   };
-  return `<div class="stories">
-    ${ME ? `<div class="story-c" id="addstory"><div class="ring add"><img src="${ME.avatar}"><span class="add-story">+</span></div><div class="snm">Your story</div></div>` : ''}
-    ${(mine ? [mine, ...others] : others).map(g => circle(g, ME && g.user.id === ME.id)).join('')}
-  </div>`;
+  const mineAdd = ME ? `<div class="story-c" id="addstory"><div class="ring add ${mine && mine.stories.some(s => !s.viewed) ? 'unviewed' : ''}"><img src="${ME.avatar}"><span class="add-story">+</span></div><div class="snm">Your story</div></div>` : '';
+  return `<div class="stories">${mineAdd}${others.map(circle).join('')}</div>`;
 }
 function bindStoryRail(groups) {
   const add = document.getElementById('addstory');
