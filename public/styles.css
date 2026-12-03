@@ -244,9 +244,9 @@ input,textarea,select{font-family:inherit;font-size:15px}
 .look-tag{position:absolute;transform:translate(-50%,-50%);width:26px;height:26px;border-radius:50%;background:rgba(255,255,255,.92);color:#ff2d78;border:0;font-size:17px;line-height:1;font-weight:700;cursor:pointer;box-shadow:0 1px 6px rgba(0,0,0,.4);animation:tagPulse 2.2s infinite}
 @keyframes tagPulse{0%,100%{box-shadow:0 0 0 0 rgba(255,255,255,.5)}50%{box-shadow:0 0 0 8px rgba(255,255,255,0)}}
 .look-rail{position:absolute;right:10px;bottom:96px;display:flex;flex-direction:column;gap:16px;align-items:center}
-.look-rail button{background:rgba(255,255,255,.1);border:0;color:#fff;width:44px;height:44px;border-radius:50%;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:18px}
+.look-rail button{background:rgba(0,0,0,.5);border:0;color:#fff;width:44px;height:44px;border-radius:50%;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:18px;box-shadow:0 1px 4px rgba(0,0,0,.3)}
 .look-rail button span{font-size:10px;margin-top:1px}
-.look-meta{position:absolute;left:0;right:64px;bottom:18px;padding:0 14px;color:#fff}
+.look-meta{position:absolute;left:0;right:64px;bottom:0;padding:44px 14px 14px;color:#fff;background:linear-gradient(transparent,rgba(0,0,0,.65));border-radius:0 0 4px 4px;text-shadow:0 1px 3px rgba(0,0,0,.5)}
 .look-meta .creator{display:flex;gap:8px;align-items:center;cursor:pointer}
 .look-meta .creator img{width:36px;height:36px;border-radius:50%;object-fit:cover;border:1.5px solid #fff}
 .look-meta .nm{font-size:13px;font-weight:700}
