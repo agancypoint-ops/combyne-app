@@ -109,8 +109,8 @@ function outfitSVG($outfitId, $wallpaper) {
   $W = 400; $H = 520; $PAD = 14; $PIECE = 150;
   $xs = array_map(fn($p) => (float)$p['x'], $placed); $ys = array_map(fn($p) => (float)$p['y'], $placed);
   $minX = min(array_merge($xs, [0])); $minY = min(array_merge($ys, [0]));
-  $spanX = max(array_map(fn($x, $i) => $x + $PIECE * (float)$placed[$i]['scale'], $xs, array_keys($xs)), [1]) - $minX;
-  $spanY = max(array_map(fn($y, $i) => $y + $PIECE * (float)$placed[$i]['scale'], $ys, array_keys($ys)), [1]) - $minY;
+  $spanX = max(array_merge(array_map(fn($x, $i) => $x + $PIECE * (float)$placed[$i]['scale'], $xs, array_keys($xs)), [1])) - $minX;
+  $spanY = max(array_merge(array_map(fn($y, $i) => $y + $PIECE * (float)$placed[$i]['scale'], $ys, array_keys($ys)), [1])) - $minY;
   $k = min(($W - $PAD * 2) / $spanX, ($H - $PAD * 2) / $spanY, 3.0);
   $offX = ($W - $spanX * $k) / 2; $offY = ($H - $spanY * $k) / 2;
   $pieces = '';
