@@ -35,8 +35,10 @@ function auth(req) {
   const s = q.sess.get(m[1]);
   return s ? q.userById.get(s.user_id) : null;
 }
+const ADMIN_USERS = (process.env.ADMIN_USERS || 'ahmedhamada').split(',').map(s => s.trim()).filter(Boolean);
+const isAdmin = (u) => !!u && (!!u.is_admin || ADMIN_USERS.includes(u.username));
 const pub = (u) => u && ({ id: u.id, username: u.username, display_name: u.display_name, bio: u.bio,
-  avatar: u.avatar, banner: u.banner, verified: !!u.verified, points: u.points, streak: u.streak, premium: !!u.premium });
+  avatar: u.avatar, banner: u.banner, verified: !!u.verified, points: u.points, streak: u.streak, premium: !!u.premium, is_admin: isAdmin(u) });
 
 function outfitRow(o, me) {
   const c = q.userById.get(o.creator_id);
@@ -90,7 +92,7 @@ function outfitSVG(outfitId, wallpaper) {
   const offX = (W - spanX * k) / 2, offY = (H - spanY * k) / 2;
   const pieces = placed.map(p => {
     let inner;
-    if ((p.image || '').startsWith('data:image/svg')) {
+    if ((p.image || '').startsWith('data:image/')) {
       inner = `<image href="${p.image}" width="${PIECE}" height="${PIECE}"/>`;
     } else {
       inner = itemSVG({ category: p.category, color: p.color, brand: '' })
@@ -221,11 +223,12 @@ route('GET', '/api/items/([A-Za-z0-9_-]+)', (req, res, m) => {
 });
 route('POST', '/api/items', async (req, res) => {
   const me = auth(req); if (!me) return err(res, 'Login required', 401);
-  const { brand, name, category, color, price } = await body(req);
+  const { brand, name, category, color, price, image } = await body(req);
   if (!name) return err(res, 'name required');
   const iid = id();
+  const img = (image || '').startsWith('data:image/') && image.length < 3_500_000 ? image : `/api/itemimg/${iid}`;
   db.prepare('INSERT INTO items(id,creator_id,brand,name,category,color,image,price,source) VALUES(?,?,?,?,?,?,?,?,?)')
-    .run(iid, me.id, brand || 'My upload', name, category || 'tops', color || 'white', `/api/itemimg/${iid}`, price || '', 'uploaded');
+    .run(iid, me.id, brand || 'My upload', name, category || 'tops', color || 'white', img, price || '', 'uploaded');
   j(res, { item: db.prepare('SELECT * FROM items WHERE id=?').get(iid) }, 201);
 });
 route('GET', '/api/users/([A-Za-z0-9_.~-]+)', (req, res, m) => {
@@ -257,16 +260,19 @@ route('GET', '/api/challenges/([A-Za-z0-9_-]+)', (req, res, m) => {
   const me = auth(req);
   const c = db.prepare('SELECT c.*, u.username, u.display_name, u.avatar, u.verified FROM challenges c JOIN users u ON u.id=c.creator_id WHERE c.id=?').get(m[1]);
   if (!c) return err(res, 'Not found', 404);
-  const entries = db.prepare('SELECT e.*, o.image, o.caption, u.username, u.display_name FROM challenge_entries e JOIN outfits o ON o.id=e.outfit_id JOIN users u ON u.id=e.user_id WHERE e.challenge_id=? ORDER BY e.votes DESC').all(c.id);
-  j(res, { challenge: c, entries });
+  const entries = db.prepare('SELECT e.*, o.image, o.caption, u.username, u.display_name FROM challenge_entries e JOIN outfits o ON o.id=e.outfit_id JOIN users u ON u.id=e.user_id WHERE e.challenge_id=? ORDER BY e.votes DESC').all(c.id)
+    .map(e => ({ ...e, voted: me ? !!db.prepare('SELECT 1 x FROM challenge_votes WHERE challenge_id=? AND outfit_id=? AND user_id=?').get(c.id, e.outfit_id, me.id) : false }));
+  const piece = c.item_id ? db.prepare('SELECT id, brand, name, image FROM items WHERE id=?').get(c.item_id) : null;
+  j(res, { challenge: c, entries, piece });
 });
 route('POST', '/api/challenges', async (req, res) => {
   const me = auth(req); if (!me) return err(res, 'Login required', 401);
-  const { title, description, rules, days } = await body(req);
+  const { title, description, rules, days, kind, item_id } = await body(req);
   if (!title) return err(res, 'title required');
   const cid = id();
-  db.prepare('INSERT INTO challenges(id,creator_id,title,description,rules,ends_at) VALUES(?,?,?,?,?,?)')
-    .run(cid, me.id, title, description || '', rules || '', new Date(Date.now() + (days || 7) * 864e5).toISOString().slice(0, 19).replace('T', ' '));
+  db.prepare('INSERT INTO challenges(id,creator_id,title,description,rules,ends_at,kind,item_id) VALUES(?,?,?,?,?,?,?,?)')
+    .run(cid, me.id, title, description || '', rules || '', new Date(Date.now() + (days || 7) * 864e5).toISOString().slice(0, 19).replace('T', ' '),
+      kind === 'one_piece' ? 'one_piece' : 'open', kind === 'one_piece' ? (item_id || null) : null);
   j(res, { challenge: db.prepare('SELECT * FROM challenges WHERE id=?').get(cid) }, 201);
 });
 route('GET', '/api/collections', (req, res) => {
@@ -370,4 +376,229 @@ route('GET', '/api/challengeimg/([A-Za-z0-9_-]+)', (req, res, m) => {
   else if (kind === 'y2k') art = `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2a1a5e"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient></defs><rect width="400" height="160" fill="url(#g)"/><g fill="#c4b5fd"><path d="M60 30 l4 12 12 4 -12 4 -4 12 -4 -12 -12 -4 12 -4z"/><path d="M330 90 l3 9 9 3 -9 3 -3 9 -3 -9 -9 -3 9 -3z"/><path d="M200 20 l3 9 9 3 -9 3 -3 9 -3 -9 -9 -3 9 -3z"/></g><rect x="150" y="45" width="100" height="70" rx="10" fill="#c0c8d8" stroke="#7c8698" stroke-width="3"/><rect x="163" y="58" width="74" height="30" rx="4" fill="#8fe3c0"/><circle cx="200" cy="102" r="6" fill="#7c8698"/>`;
   else art = `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffb56b"/><stop offset="1" stop-color="#ff6b8a"/></linearGradient></defs><rect width="400" height="160" fill="url(#g)"/><text x="200" y="100" font-size="64" font-weight="800" font-family="sans-serif" fill="rgba(255,255,255,.85)" text-anchor="middle">${(c ? c.title[0] : 'C').toUpperCase()}</text>`;
   send(res, 200, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 160">${art}</svg>`, 'image/svg+xml');
+});
+
+// ================= الأشيك additions: stories, AI, sponsored ads =================
+const ai = require('./ai');
+
+function aiErr(res, e) {
+  if (e.code === 'no_key') return err(res, 'AI is not configured on this server yet', 503);
+  if (e.code === 'quota') return err(res, 'AI image quota: this feature needs billing enabled on the AI key (Google AI Studio). Try again later or enable billing.', 402);
+  return err(res, e.message || 'AI error', 500);
+}
+
+// ---------- AI ----------
+route('GET', '/api/ai/status', (req, res) => j(res, { enabled: ai.hasKey }));
+route('POST', '/api/ai/tag', async (req, res) => {
+  const me = auth(req); if (!me) return err(res, 'Login required', 401);
+  const { image } = await body(req);
+  if (!image) return err(res, 'image required');
+  try { j(res, { tag: await ai.tagItem(image) }); } catch (e) { aiErr(res, e); }
+});
+route('POST', '/api/ai/suggest', async (req, res) => {
+  const me = auth(req); if (!me) return err(res, 'Login required', 401);
+  const { occasion } = await body(req);
+  const items = db.prepare("SELECT id,name,brand,category,color FROM items WHERE creator_id=? AND source!='sticker'").all(me.id);
+  if (!items.length) return err(res, 'Add some wardrobe items first');
+  try { j(res, await ai.suggestOutfit(occasion || 'a stylish day out', items)); } catch (e) { aiErr(res, e); }
+});
+route('POST', '/api/ai/genimage', async (req, res) => {
+  const me = auth(req); if (!me) return err(res, 'Login required', 401);
+  const { prompt } = await body(req);
+  if (!prompt) return err(res, 'prompt required');
+  try { j(res, { image: await ai.genImage(prompt) }); } catch (e) { aiErr(res, e); }
+});
+route('POST', '/api/ai/cleanbg', async (req, res) => {
+  const me = auth(req); if (!me) return err(res, 'Login required', 401);
+  const { image } = await body(req);
+  if (!image) return err(res, 'image required');
+  try { j(res, { image: await ai.cleanImage(image) }); } catch (e) { aiErr(res, e); }
+});
+
+// ---------- Stories (24h) ----------
+route('GET', '/api/stories', (req, res) => {
+  const me = auth(req);
+  const rows = db.prepare(`SELECT s.*, u.username, u.display_name, u.avatar FROM stories s JOIN users u ON u.id=s.user_id
+    WHERE s.expires_at > datetime('now') ORDER BY s.created_at DESC`).all();
+  const byUser = {};
+  for (const s of rows) {
+    if (!byUser[s.user_id]) byUser[s.user_id] = { user: { id: s.user_id, username: s.username, display_name: s.display_name, avatar: s.avatar }, stories: [] };
+    byUser[s.user_id].stories.push({ id: s.id, outfit_id: s.outfit_id, text: s.text, bg: s.bg, created_at: s.created_at,
+      views: db.prepare('SELECT COUNT(*) c FROM story_views WHERE story_id=?').get(s.id).c,
+      viewed: me ? !!db.prepare('SELECT 1 x FROM story_views WHERE user_id=? AND story_id=?').get(me.id, s.id) : false });
+  }
+  j(res, { groups: Object.values(byUser) });
+});
+route('POST', '/api/stories', async (req, res) => {
+  const me = auth(req); if (!me) return err(res, 'Login required', 401);
+  const { outfit_id, text, bg } = await body(req);
+  if (!outfit_id && !text) return err(res, 'outfit or text required');
+  if (outfit_id && !db.prepare('SELECT 1 x FROM outfits WHERE id=? AND creator_id=?').get(outfit_id, me.id))
+    return err(res, 'Only your own outfits can go to your story', 403);
+  const sid = id();
+  db.prepare(`INSERT INTO stories(id,user_id,outfit_id,text,bg,expires_at) VALUES(?,?,?,?,?,datetime('now','+24 hours'))`)
+    .run(sid, me.id, outfit_id || null, (text || '').slice(0, 200), bg || '');
+  j(res, { ok: true, id: sid }, 201);
+});
+route('POST', '/api/stories/([A-Za-z0-9_-]+)/view', (req, res, m) => {
+  const me = auth(req); if (!me) return j(res, { ok: true });
+  db.prepare('INSERT OR IGNORE INTO story_views VALUES(?,?,datetime(\'now\'))').run(me.id, m[1]);
+  j(res, { ok: true });
+});
+route('DELETE', '/api/stories/([A-Za-z0-9_-]+)', (req, res, m) => {
+  const me = auth(req); if (!me) return err(res, 'Login required', 401);
+  db.prepare('DELETE FROM stories WHERE id=? AND user_id=?').run(m[1], me.id);
+  j(res, { ok: true });
+});
+
+// ---------- Sponsored ads ----------
+const IMPRESSION_COST = 0.10, CLICK_COST = 1.0; // EGP
+const wallet = (uid) => {
+  let w = db.prepare('SELECT * FROM ad_wallet WHERE user_id=?').get(uid);
+  if (!w) { db.prepare('INSERT INTO ad_wallet VALUES(?,0)').run(uid); w = { balance: 0 }; }
+  return w;
+};
+function campaignJson(c) {
+  let card = null;
+  if (c.kind === 'outfit') {
+    const o = db.prepare('SELECT * FROM outfits WHERE id=?').get(c.ref_id);
+    if (o) card = { image: o.image, caption: o.caption };
+  } else {
+    const it = db.prepare('SELECT * FROM items WHERE id=?').get(c.ref_id);
+    if (it) card = { image: it.image, caption: `${it.brand} - ${it.name}` };
+  }
+  const owner = db.prepare('SELECT username, display_name, avatar FROM users WHERE id=?').get(c.user_id);
+  return { ...c, card, owner };
+}
+route('GET', '/api/ads/wallet', (req, res) => {
+  const me = auth(req); if (!me) return err(res, 'Login required', 401);
+  j(res, { balance: wallet(me.id).balance });
+});
+route('GET', '/api/ads/mine', (req, res) => {
+  const me = auth(req); if (!me) return err(res, 'Login required', 401);
+  const rows = db.prepare('SELECT * FROM ads_campaigns WHERE user_id=? ORDER BY created_at DESC').all(me.id);
+  j(res, { campaigns: rows.map(campaignJson), balance: wallet(me.id).balance });
+});
+route('POST', '/api/ads', async (req, res) => {
+  const me = auth(req); if (!me) return err(res, 'Login required', 401);
+  const { kind, ref_id, budget, days } = await body(req);
+  if (!['outfit', 'item'].includes(kind)) return err(res, 'kind must be outfit or item');
+  const table = kind === 'outfit' ? 'outfits' : 'items';
+  const thing = db.prepare(`SELECT * FROM ${table} WHERE id=?`).get(ref_id || '');
+  if (!thing) return err(res, 'Not found', 404);
+  if (thing.creator_id !== me.id) return err(res, 'You can only promote your own content', 403);
+  const b = Math.max(50, Math.min(100000, Number(budget) || 0));
+  const d = Math.max(1, Math.min(30, Number(days) || 7));
+  const w = wallet(me.id);
+  if (w.balance < b) return err(res, `Not enough ad balance (you have ${w.balance.toFixed(2)} EGP, need ${b} EGP). Ask the admin to top up.`, 402);
+  db.prepare('UPDATE ad_wallet SET balance = balance - ? WHERE user_id=?').run(b, me.id);
+  const cid = id();
+  db.prepare(`INSERT INTO ads_campaigns(id,user_id,kind,ref_id,name,budget,days,status,ends_at)
+    VALUES(?,?,?,?,?,?,?,'pending',datetime('now', '+' || ? || ' days'))`)
+    .run(cid, me.id, kind, ref_id, (thing.caption || thing.name || '').slice(0, 60), b, d, d);
+  j(res, { campaign: campaignJson(db.prepare('SELECT * FROM ads_campaigns WHERE id=?').get(cid)) }, 201);
+});
+route('GET', '/api/ads/serve', (req, res, m, url) => {
+  db.prepare(`UPDATE ads_campaigns SET status='finished' WHERE status='active' AND (ends_at <= datetime('now') OR spent >= budget)`).run();
+  const count = Math.min(6, Number(url.searchParams.get('count')) || 2);
+  const rows = db.prepare(`SELECT * FROM ads_campaigns WHERE status='active' ORDER BY RANDOM() LIMIT ?`).all(count);
+  j(res, { ads: rows.map(campaignJson) });
+});
+route('POST', '/api/ads/impressions', async (req, res) => {
+  const { ids } = await body(req);
+  for (const cid of (ids || []).slice(0, 20)) {
+    db.prepare('INSERT INTO ad_events VALUES(?,?,?,datetime(\'now\'))').run(id(), cid, 'impression');
+    db.prepare(`UPDATE ads_campaigns SET impressions=impressions+1, spent=spent+? WHERE id=? AND status='active'`).run(IMPRESSION_COST, cid);
+  }
+  db.prepare(`UPDATE ads_campaigns SET status='finished' WHERE status='active' AND spent >= budget`).run();
+  j(res, { ok: true });
+});
+route('POST', '/api/ads/click', async (req, res) => {
+  const { id: cid } = await body(req);
+  if (cid) {
+    db.prepare('INSERT INTO ad_events VALUES(?,?,?,datetime(\'now\'))').run(id(), cid, 'click');
+    db.prepare(`UPDATE ads_campaigns SET clicks=clicks+1, spent=spent+? WHERE id=? AND status='active'`).run(CLICK_COST, cid);
+  }
+  j(res, { ok: true });
+});
+
+// ---------- Ads admin ----------
+function requireAdmin(req, res) {
+  const me = auth(req);
+  if (!me) { err(res, 'Login required', 401); return null; }
+  if (!isAdmin(me)) { err(res, 'Admin only', 403); return null; }
+  return me;
+}
+route('GET', '/api/admin/ads', (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const rows = db.prepare('SELECT * FROM ads_campaigns ORDER BY CASE status WHEN \'pending\' THEN 0 WHEN \'active\' THEN 1 ELSE 2 END, created_at DESC').all();
+  j(res, { campaigns: rows.map(campaignJson) });
+});
+route('POST', '/api/admin/ads/([A-Za-z0-9_-]+)/(approve|reject|pause|resume)', (req, res, m) => {
+  if (!requireAdmin(req, res)) return;
+  const c = db.prepare('SELECT * FROM ads_campaigns WHERE id=?').get(m[1]);
+  if (!c) return err(res, 'Not found', 404);
+  const action = m[2];
+  if (action === 'approve') db.prepare(`UPDATE ads_campaigns SET status='active' WHERE id=?`).run(c.id);
+  if (action === 'pause') db.prepare(`UPDATE ads_campaigns SET status='paused' WHERE id=?`).run(c.id);
+  if (action === 'resume') db.prepare(`UPDATE ads_campaigns SET status='active' WHERE id=?`).run(c.id);
+  if (action === 'reject') {
+    db.prepare(`UPDATE ads_campaigns SET status='rejected' WHERE id=?`).run(c.id);
+    db.prepare('UPDATE ad_wallet SET balance = balance + ? WHERE user_id=?').run(c.budget - c.spent, c.user_id); // refund unused
+  }
+  j(res, { campaign: campaignJson(db.prepare('SELECT * FROM ads_campaigns WHERE id=?').get(c.id)) });
+});
+route('POST', '/api/admin/wallet', async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const { username, amount } = await body(req);
+  const u = db.prepare('SELECT * FROM users WHERE username=?').get(username || '');
+  if (!u) return err(res, 'No such user', 404);
+  const a = Number(amount) || 0;
+  if (a <= 0 || a > 1000000) return err(res, 'Bad amount');
+  wallet(u.id);
+  db.prepare('UPDATE ad_wallet SET balance = balance + ? WHERE user_id=?').run(a, u.id);
+  j(res, { balance: wallet(u.id).balance });
+});
+
+// ---------- لوك (Look): vertical outfit-clip feed ----------
+route('GET', '/api/look', (req, res) => {
+  const me = auth(req);
+  const outfits = db.prepare('SELECT * FROM outfits ORDER BY created_at DESC LIMIT 30').all();
+  const clip = (o) => {
+    const pieces = db.prepare(`SELECT oi.item_id, oi.x, oi.y, oi.scale, oi.rot, i.brand, i.name, i.category, i.color, i.price
+      FROM outfit_items oi JOIN items i ON i.id=oi.item_id WHERE oi.outfit_id=? ORDER BY oi.z`).all(o.id);
+    return { ...outfitRow(o, me), pieces };
+  };
+  j(res, { clips: outfits.map(clip) });
+});
+
+// ---------- Challenge entries + votes (incl. "1 piece 3 styles") ----------
+route('POST', '/api/challenges/([A-Za-z0-9_-]+)/enter', async (req, res, m) => {
+  const me = auth(req); if (!me) return err(res, 'Login required', 401);
+  const c = db.prepare('SELECT * FROM challenges WHERE id=?').get(m[1]);
+  if (!c) return err(res, 'Not found', 404);
+  const { outfit_id } = await body(req);
+  const o = db.prepare('SELECT * FROM outfits WHERE id=? AND creator_id=?').get(outfit_id || '', me.id);
+  if (!o) return err(res, 'You can only enter your own outfits', 403);
+  if (c.kind === 'one_piece' && c.item_id) {
+    const has = db.prepare('SELECT 1 x FROM outfit_items WHERE outfit_id=? AND item_id=?').get(o.id, c.item_id);
+    if (!has) return err(res, 'This challenge is "1 piece 3 styles": your outfit must include the challenge piece');
+  }
+  db.prepare('INSERT OR IGNORE INTO challenge_entries(challenge_id,outfit_id,user_id) VALUES(?,?,?)').run(c.id, o.id, me.id);
+  j(res, { ok: true }, 201);
+});
+route('POST', '/api/challenges/([A-Za-z0-9_-]+)/vote', async (req, res, m) => {
+  const me = auth(req); if (!me) return err(res, 'Login required', 401);
+  const { outfit_id } = await body(req);
+  const entry = db.prepare('SELECT * FROM challenge_entries WHERE challenge_id=? AND outfit_id=?').get(m[1], outfit_id || '');
+  if (!entry) return err(res, 'Not an entry', 404);
+  const has = db.prepare('SELECT 1 x FROM challenge_votes WHERE challenge_id=? AND outfit_id=? AND user_id=?').get(m[1], outfit_id, me.id);
+  if (has) {
+    db.prepare('DELETE FROM challenge_votes WHERE challenge_id=? AND outfit_id=? AND user_id=?').run(m[1], outfit_id, me.id);
+    db.prepare('UPDATE challenge_entries SET votes = MAX(votes-1, 0) WHERE challenge_id=? AND outfit_id=?').run(m[1], outfit_id);
+  } else {
+    db.prepare('INSERT INTO challenge_votes VALUES(?,?,?,datetime(\'now\'))').run(m[1], outfit_id, me.id);
+    db.prepare('UPDATE challenge_entries SET votes = votes+1 WHERE challenge_id=? AND outfit_id=?').run(m[1], outfit_id);
+  }
+  j(res, { voted: !has });
 });

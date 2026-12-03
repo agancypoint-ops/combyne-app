@@ -138,16 +138,50 @@ function viewReset() {
 let feedTab = 'for_you';
 async function viewHome() {
   const d = await api('/api/outfits?tab=' + feedTab);
+  const [storyData, adData] = await Promise.all([
+    api('/api/stories').catch(() => ({ groups: [] })),
+    api('/api/ads/serve?count=3').catch(() => ({ ads: [] })),
+  ]);
+  const cards = [];
+  const servedAdIds = [];
+  d.outfits.forEach((o, i) => {
+    cards.push(feedCard(o));
+    if ((i + 1) % 4 === 0) {
+      const a = adData.ads.find(x => !servedAdIds.includes(x.id));
+      if (a) { cards.push(adCard(a)); servedAdIds.push(a.id); }
+    }
+  });
   $app.innerHTML = `<div class="screen" id="scr">${topBar()}
+    ${storiesRail(storyData.groups)}
     <div class="tabs">
       <button class="${feedTab=='for_you'?'on':''}" data-tab="for_you">For You</button>
       <button class="${feedTab=='following'?'on':''}" data-tab="following">Following</button>
       <button class="${feedTab=='recent'?'on':''}" data-tab="recent">Recent</button>
+      <button class="look-tab" data-go="#/look">لوك</button>
     </div>
-    <div id="feed">${d.outfits.length ? d.outfits.map(feedCard).join('') : `<div class="center-note">No looks here yet. Follow creators or create the first outfit!</div>`}</div>
+    <div id="feed">${cards.length ? cards.join('') : `<div class="center-note">No looks here yet. Follow creators or create the first outfit!</div>`}</div>
   </div>${nav()}`;
   document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { feedTab = b.dataset.tab; viewHome(); });
   bindFeedActions();
+  bindStoryRail(storyData.groups);
+  bindAdCards();
+  if (servedAdIds.length) api('/api/ads/impressions', { method: 'POST', body: { ids: servedAdIds } }).catch(() => {});
+}
+function adCard(a) {
+  const link = a.kind === 'outfit' ? '#/outfit/' + a.ref_id : '#/item/' + a.ref_id;
+  return `<div class="feed-card ad-card">
+    <div class="creator" data-go="#/user/${a.owner.username}">
+      <img src="${a.owner.avatar}"><div><div class="nm">${esc(a.owner.display_name)}</div><div class="tm"><span class="sp-badge">Sponsored · إعلان ممول</span></div></div>
+    </div>
+    <img class="oimg" src="${a.card.image}" data-adclick="${a.id}" data-link="${link}">
+    ${a.name ? `<div class="cap" style="padding-top:8px"><b>${esc(a.name)}</b></div>` : ''}
+  </div>`;
+}
+function bindAdCards() {
+  document.querySelectorAll('[data-adclick]').forEach(el => el.onclick = () => {
+    api('/api/ads/click', { method: 'POST', body: { id: el.dataset.adclick } }).catch(() => {});
+    go(el.dataset.link);
+  });
 }
 function feedCard(o) {
   return `<div class="feed-card">
@@ -188,7 +222,9 @@ async function viewOutfit(id) {
       <button data-like="${o.id}">${o.liked?I.heartF:I.heart} ${fmtN(o.likes)}</button>
       <button>${I.comment} ${fmtN(o.comments)}</button>
       <button data-fire="${o.id}">${I.flame} ${fmtN(o.fires)}</button>
-      <span style="margin-left:auto"></span><button id="save-coll">${I.bookmark}</button><button>${I.share}</button>
+      <span style="margin-left:auto"></span><button id="save-coll">${I.bookmark}</button>
+      ${ME && ME.id === o.creator.id ? `<button id="promote" title="Promote">📣</button>` : ''}
+      <button>${I.share}</button>
     </div>
     <div class="od-creator" data-go="#/user/${o.creator.username}">
       <img src="${o.creator.avatar}"><div><div class="lbl">CREATED BY</div><div class="nm">${esc(o.creator.display_name)}${vbadge(o.creator)}</div><div class="tm">created ${ago(o.created_at)}</div></div>
@@ -211,6 +247,8 @@ async function viewOutfit(id) {
     await api(`/api/outfits/${id}/comments`, { method: 'POST', body: { text: v } }); viewOutfit(id);
   };
   document.getElementById('save-coll').onclick = () => ME ? saveToCollection(o.id) : go('#/login');
+  const pr = document.getElementById('promote');
+  if (pr) pr.onclick = () => promoteSheet('outfit', o.id);
 }
 
 // ---------- ITEM DETAIL ----------
@@ -224,11 +262,14 @@ async function viewItem(id) {
       <div style="color:var(--gray)">${esc(it.name)} · ${esc(it.category)} · ${esc(it.color)}</div>
       ${it.price ? `<div style="margin-top:6px;font-weight:700">${esc(it.price)}</div>` : ''}
       ${it.shop_url ? `<button class="btn" style="margin-top:14px" onclick="alert('This opens the partner shop in the real flow')">Shop this item</button>` : ''}
+      ${ME && ME.id === it.creator_id ? `<button class="btn ghost" id="promote" style="margin-top:10px">📣 Promote this item</button>` : ''}
     </div>
     <div class="od-creator" data-go="#/user/${it.creator_username}"><img src="/api/avatar/${it.creator_username}"><div><div class="nm">${esc(it.creator_name||'')}</div><div class="tm">Item Creator</div></div></div>
     ${d.more.length ? `<div class="sec-title">More items from ${esc(it.creator_name||'')}</div><div class="item-grid">${d.more.map(m2=>`<div class="item-cell" data-go="#/item/${m2.id}"><img src="${m2.image}"></div>`).join('')}</div>` : ''}
     ${d.creations.length ? `<div class="sec-title">Creations with this item:</div><div class="o-grid">${d.creations.map(c=>`<img src="${c.image}" data-go="#/outfit/${c.id}">`).join('')}</div>` : ''}
   </div>${nav()}`;
+  const pri = document.getElementById('promote');
+  if (pri) pri.onclick = () => promoteSheet('item', it.id);
 }
 
 // ---------- COMBYNER EDITOR ----------
@@ -255,6 +296,7 @@ function renderEditor() {
       <button data-tool="search"><span class="tic">${I.search}</span>Search</button>
       <button data-tool="myitems"><span class="tic">${I.bookmark}</span>My Items</button>
       <button data-tool="upload"><span class="tic">${I.upload}</span>Upload</button>
+      <button data-tool="stylist"><span class="tic">✨</span>AI</button>
       <button data-tool="stickers"><span class="tic">${I.tag}</span>Stickers</button>
       <button data-tool="wallpapers"><span class="tic">${I.image}</span>Wallpapers</button>
       <button data-tool="filters"><span class="tic">${I.palette}</span>Filters</button>
@@ -297,16 +339,88 @@ async function openSheet(tool) {
   if (tool === 'upload') {
     w.innerHTML = `<div class="sheet"><div class="grab"></div>${titleRow('Upload item')}
       <form id="upf" style="padding:8px 18px">
+      <div id="upphoto" style="text-align:center;margin-bottom:8px">
+        <div id="upprev" style="display:none;margin-bottom:8px"><img id="upprevimg" style="max-height:140px;border-radius:12px;background:#fafafa"></div>
+        <input type="file" id="upfile" accept="image/*" style="display:none">
+        <button type="button" class="chip" id="pickphoto">📷 Add photo</button>
+        <button type="button" class="chip" id="aifill" style="display:none">✨ Fill with AI</button>
+        <button type="button" class="chip" id="aiclean" style="display:none">✨ Clean background</button>
+      </div>
+      <div style="text-align:center;margin-bottom:8px"><button type="button" class="chip" id="aigen">✨ Generate item image with AI</button></div>
       <label>Item name</label><input name="name" required style="width:100%;padding:11px;border:1.5px solid #ddd;border-radius:12px">
       <label>Brand</label><input name="brand" style="width:100%;padding:11px;border:1.5px solid #ddd;border-radius:12px">
       <label>Category</label><select name="category" style="width:100%;padding:11px;border:1.5px solid #ddd;border-radius:12px">${['tops','jeans','pants','jackets','skirts','dresses','shoes','bags','accessories'].map(c=>`<option>${c}</option>`).join('')}</select>
       <label>Color</label><select name="color" style="width:100%;padding:11px;border:1.5px solid #ddd;border-radius:12px">${Object.keys({white:1,black:1,blue:1,green:1,yellow:1,orange:1,red:1,pink:1,purple:1,brown:1,beige:1,gray:1}).map(c=>`<option>${c}</option>`).join('')}</select>
-      <button class="btn">Add to canvas</button></form>
-      <div class="hint">Background removal: <b>Manual · Auto · AI (5x 🔥) <span style="background:var(--red);color:#fff;border-radius:8px;padding:1px 6px;font-size:10px">NEW</span></b> — best results in 15-20 seconds (Premium)</div></div>`;
-    document.getElementById('upf').onsubmit = async (e) => {
+      <div id="uperr"></div>
+      <button class="btn">Add to canvas</button></form></div>`;
+    let photo = null;
+    const form = document.getElementById('upf');
+    const prev = document.getElementById('upprev'), previmg = document.getElementById('upprevimg');
+    const showPhoto = (u) => { photo = u; prev.style.display = 'block'; previmg.src = u; document.getElementById('aifill').style.display = ''; document.getElementById('aiclean').style.display = ''; };
+    document.getElementById('pickphoto').onclick = () => document.getElementById('upfile').click();
+    document.getElementById('upfile').onchange = (e) => {
+      const file = e.target.files[0]; if (!file) return;
+      downscaleImage(file, 700, showPhoto);
+    };
+    document.getElementById('aifill').onclick = async (e2) => {
+      const b = e2.target; b.disabled = true; b.textContent = '✨ Thinking...';
+      try {
+        const d = await api('/api/ai/tag', { method: 'POST', body: { image: photo } });
+        if (d.tag.name) form.name.value = d.tag.name;
+        if (d.tag.brand) form.brand.value = d.tag.brand;
+        if (d.tag.category) form.category.value = d.tag.category;
+        if (d.tag.color) form.color.value = d.tag.color;
+        toast('AI filled the details ✓');
+      } catch (ex) { document.getElementById('uperr').innerHTML = `<div class="err">${esc(ex.error)}</div>`; }
+      b.disabled = false; b.textContent = '✨ Fill with AI';
+    };
+    document.getElementById('aiclean').onclick = async (e2) => {
+      const b = e2.target; b.disabled = true; b.textContent = '✨ Cleaning...';
+      try { const d = await api('/api/ai/cleanbg', { method: 'POST', body: { image: photo } }); showPhoto(d.image); toast('Background cleaned ✓'); }
+      catch (ex) { document.getElementById('uperr').innerHTML = `<div class="err">${esc(ex.error)}</div>`; }
+      b.disabled = false; b.textContent = '✨ Clean background';
+    };
+    document.getElementById('aigen').onclick = async (e2) => {
+      const b = e2.target;
+      const promptText = window.prompt('Describe the item to generate (e.g. "black leather biker jacket"):', form.name.value || '');
+      if (!promptText) return;
+      b.disabled = true; b.textContent = '✨ Generating...';
+      try { const d = await api('/api/ai/genimage', { method: 'POST', body: { prompt: promptText } }); showPhoto(d.image); toast('Image generated ✓'); }
+      catch (ex) { document.getElementById('uperr').innerHTML = `<div class="err">${esc(ex.error)}</div>`; }
+      b.disabled = false; b.textContent = '✨ Generate item image with AI';
+    };
+    form.onsubmit = async (e) => {
       e.preventDefault(); const f = new FormData(e.target);
-      const d = await api('/api/items', { method: 'POST', body: { name: f.get('name'), brand: f.get('brand'), category: f.get('category'), color: f.get('color') } });
+      const d = await api('/api/items', { method: 'POST', body: { name: f.get('name'), brand: f.get('brand'), category: f.get('category'), color: f.get('color'), image: photo || undefined } });
       addPiece(d.item); ed.sheet = null;
+    };
+    return;
+  }
+  if (tool === 'stylist') {
+    w.innerHTML = `<div class="sheet" style="height:auto"><div class="grab"></div>${titleRow('✨ AI Stylist')}
+      <form id="styf" style="padding:8px 18px">
+      <label>What's the occasion?</label><input name="occ" placeholder="e.g. uni day, wedding, winter outing" style="width:100%;padding:11px;border:1.5px solid #ddd;border-radius:12px">
+      <div id="styerr"></div>
+      <button class="btn">Style me from my wardrobe</button></form>
+      <div class="hint">The AI picks matching pieces from your uploaded items and places them on the canvas.</div></div>`;
+    document.getElementById('styf').onsubmit = async (e) => {
+      e.preventDefault();
+      const btn = e.target.querySelector('.btn'); btn.disabled = true; btn.textContent = '✨ Styling...';
+      try {
+        const occ = new FormData(e.target).get('occ');
+        const d = await api('/api/ai/suggest', { method: 'POST', body: { occasion: occ } });
+        const all = (await api('/api/items')).items;
+        let added = 0;
+        for (const iid of (d.item_ids || [])) {
+          const it = all.find(x => x.id === iid);
+          if (it) { addPiece(it); added++; }
+        }
+        if (!added) throw { error: 'The AI found nothing matching in your wardrobe' };
+        ed.sheet = null; renderEditor();
+        if (d.note) toast(d.note);
+        return;
+      } catch (ex) { document.getElementById('styerr').innerHTML = `<div class="err">${esc(ex.error)}</div>`; }
+      btn.disabled = false; btn.textContent = 'Style me from my wardrobe';
     };
     return;
   }
@@ -462,12 +576,34 @@ async function viewChallenge(id) {
       <div style="font-size:20px;font-weight:800;margin-top:8px">${esc(c.title)}</div>
       <div style="color:#555;margin-top:4px">${esc(c.description)}</div>
       ${c.rules ? `<div class="info-bar" style="margin:12px 0"><span style="display:flex;gap:8px;align-items:center">${I.tag} ${esc(c.rules)}</span></div>` : ''}
+      ${c.kind === 'one_piece' && d.piece ? `<div class="info-bar" style="margin:12px 0"><span style="display:flex;gap:10px;align-items:center"><img src="${d.piece.image}" style="width:44px;height:44px;border-radius:10px;background:#fafafa"> <span><b>قطعة واحدة، ٣ ستايلات</b><br>Your look must include: ${esc(d.piece.brand)} ${esc(d.piece.name)}</span></span></div>` : ''}
       <button class="btn" id="parti">Participate</button>
     </div>
     <div class="sec-title">Entries (most votes first)</div>
-    ${d.entries.map((e,i) => `<div class="lb-row"><span class="rk">${i+1}</span><img src="${e.image}" style="border-radius:10px"><div><div class="nm">${esc(e.display_name)}</div><div class="pt">${e.votes} votes</div></div><button class="chev" data-go="#/outfit/${e.outfit_id}">›</button></div>`).join('') || '<div class="center-note">No entries yet</div>'}
+    ${d.entries.map((e,i) => `<div class="lb-row"><span class="rk">${i+1}</span><img src="${e.image}" style="border-radius:10px" data-go="#/outfit/${e.outfit_id}"><div><div class="nm">${esc(e.display_name)}</div><div class="pt">${e.votes} votes</div></div><button class="chip ${e.voted?'on':''}" data-vote="${e.outfit_id}">${e.voted?'❤️ Voted':'🤍 Vote'}</button></div>`).join('') || '<div class="center-note">No entries yet</div>'}
   </div>${nav()}`;
-  document.getElementById('parti').onclick = () => { ed = newEd(); go('#/create'); };
+  document.getElementById('parti').onclick = async () => {
+    if (!ME) return go('#/login');
+    const mine = (await api('/api/users/' + ME.username)).outfits;
+    if (!mine.length) { toast('Create an outfit first'); ed = newEd(); return go('#/create'); }
+    const ov = document.createElement('div');
+    ov.innerHTML = `<div class="sheet" style="height:auto;max-height:70%">${titleRow('Enter with which look?')}
+      <div class="o-grid" style="padding:10px 16px">${mine.map(o => `<img src="${o.image}" data-ent="${o.id}">`).join('')}</div>
+      <div style="padding:10px"><button class="btn ghost" id="closesheet">Cancel</button></div></div>`;
+    ov.style.cssText = 'position:absolute;inset:0;background:rgba(0,0,0,.35);z-index:50;display:flex;align-items:flex-end';
+    ov.onclick = (ev) => { if (ev.target === ov) ov.remove(); };
+    $app.appendChild(ov);
+    ov.querySelector('#closesheet').onclick = () => ov.remove();
+    ov.querySelectorAll('[data-ent]').forEach(img => img.onclick = async () => {
+      try { await api(`/api/challenges/${id}/enter`, { method: 'POST', body: { outfit_id: img.dataset.ent } }); ov.remove(); toast('Entered ✓'); viewChallenge(id); }
+      catch (ex) { ov.remove(); toast(ex.error); }
+    });
+  };
+  document.querySelectorAll('[data-vote]').forEach(b => b.onclick = async () => {
+    if (!ME) return go('#/login');
+    await api(`/api/challenges/${id}/vote`, { method: 'POST', body: { outfit_id: b.dataset.vote } });
+    viewChallenge(id);
+  });
 }
 function viewNewChallenge() {
   $app.innerHTML = `<div class="screen">${titleRow('Create challenge')}
@@ -476,11 +612,27 @@ function viewNewChallenge() {
       <label>Description</label><textarea name="description" rows="3" style="width:100%;padding:12px;border:1.5px solid #ddd;border-radius:12px"></textarea>
       <label>Rules</label><textarea name="rules" rows="2" placeholder="One look per creator. Most liked wins." style="width:100%;padding:12px;border:1.5px solid #ddd;border-radius:12px"></textarea>
       <label>Duration (days)</label><input name="days" type="number" value="7" style="width:100%;padding:12px;border:1.5px solid #ddd;border-radius:12px">
+      <label>Type</label><select name="kind" id="ckind" style="width:100%;padding:12px;border:1.5px solid #ddd;border-radius:12px"><option value="open">Open theme</option><option value="one_piece">قطعة واحدة، ٣ ستايلات (1 piece, 3 styles)</option></select>
+      <div id="cpiece" style="display:none"><label>The piece everyone must style</label><div id="cpick" class="item-grid" style="max-height:200px;overflow-y:auto"></div></div>
       <button class="btn">Create challenge</button>
     </form></div>`;
+  let pieceId = null;
+  document.getElementById('ckind').onchange = async (e) => {
+    const on = e.target.value === 'one_piece';
+    document.getElementById('cpiece').style.display = on ? 'block' : 'none';
+    if (on && ME) {
+      const mine = (await api('/api/users/' + ME.username)).items;
+      document.getElementById('cpick').innerHTML = mine.map(it => `<div class="item-cell" data-pc="${it.id}" style="cursor:pointer"><img src="${it.image}"><div class="br">${esc(it.brand)}</div></div>`).join('') || '<div class="center-note">Upload items first</div>';
+      document.querySelectorAll('[data-pc]').forEach(c2 => c2.onclick = () => {
+        pieceId = c2.dataset.pc;
+        document.querySelectorAll('[data-pc]').forEach(x => x.style.outline = '');
+        c2.style.outline = '2px solid var(--orange)';
+      });
+    }
+  };
   document.getElementById('cf').onsubmit = async (e) => {
     e.preventDefault(); const f = new FormData(e.target);
-    const d = await api('/api/challenges', { method: 'POST', body: { title: f.get('title'), description: f.get('description'), rules: f.get('rules'), days: +f.get('days') } });
+    const d = await api('/api/challenges', { method: 'POST', body: { title: f.get('title'), description: f.get('description'), rules: f.get('rules'), days: +f.get('days'), kind: f.get('kind'), item_id: pieceId } });
     go('#/challenges/' + d.challenge.id);
   };
 }
@@ -639,6 +791,9 @@ function viewMore() {
     ${row(I.crown,'Spotlight','#/spotlight')}
     ${row(I.trophy,'Challenges','#/challenges')}
     ${row(I.bag,'Shop','#/shop')}
+    ${row(I.flame,'لوك','#/look')}
+    ${row('📣','My ads','#/ads')}
+    ${ME && ME.is_admin ? row('🛠','Ads admin','#/admin') : ''}
     ${row(I.gem,'Premium','#/premium')}
     ${row(I.globe,'Language: English','#/language')}
     ${row(I.help,'Help Center','#/help')}
@@ -692,6 +847,10 @@ async function route() {
     if (page === 'shop') return viewShop();
     if (page === 'premium') return viewPremium();
     if (page === 'more') return viewMore();
+    if (page === 'story') return viewStory(arg);
+    if (page === 'look') return viewLook();
+    if (page === 'ads') return viewMyAds();
+    if (page === 'admin') return viewAdminAds();
     viewHome();
   } catch (ex) {
     $app.innerHTML = `<div class="screen"><div class="center-note">${esc(ex.error || 'Something went wrong')}<br><br><span class="link" data-go="#/">Back home</span></div></div>${nav()}`;
@@ -699,3 +858,250 @@ async function route() {
 }
 window.addEventListener('hashchange', route);
 (async () => { try { const d = await api('/api/me'); ME = d.user; } catch {} route(); })();
+
+// ================= الأشيك additions =================
+function downscaleImage(file, maxSide, cb) {
+  const r = new FileReader();
+  r.onload = () => {
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, maxSide / Math.max(img.width, img.height));
+      const cv = document.createElement('canvas');
+      cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
+      cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+      cb(cv.toDataURL('image/jpeg', 0.82));
+    };
+    img.src = r.result;
+  };
+  r.readAsDataURL(file);
+}
+
+// ---------- Stories ----------
+function storiesRail(groups) {
+  const mine = ME && groups.find(g => g.user.id === ME.id);
+  const others = groups.filter(g => !ME || g.user.id !== ME.id);
+  const circle = (g, isMine) => {
+    const unviewed = g.stories.some(s => !s.viewed);
+    return `<div class="story-c" data-storyuser="${g.user.id}">
+      <div class="ring ${unviewed ? 'unviewed' : ''}"><img src="${g.user.avatar}">${isMine ? '<span class="add-story">+</span>' : ''}</div>
+      <div class="snm">${isMine ? 'Your story' : esc(g.user.display_name.split(' ')[0])}</div>
+    </div>`;
+  };
+  return `<div class="stories">
+    ${ME ? `<div class="story-c" id="addstory"><div class="ring add"><img src="${ME.avatar}"><span class="add-story">+</span></div><div class="snm">Your story</div></div>` : ''}
+    ${(mine ? [mine, ...others] : others).map(g => circle(g, ME && g.user.id === ME.id)).join('')}
+  </div>`;
+}
+function bindStoryRail(groups) {
+  const add = document.getElementById('addstory');
+  if (add) add.onclick = () => storyComposer();
+  document.querySelectorAll('[data-storyuser]').forEach(el => el.onclick = () => {
+    const g = groups.find(x => x.user.id === el.dataset.storyuser);
+    if (g) viewStoryGroup(g);
+  });
+}
+async function storyComposer() {
+  if (!ME) return go('#/login');
+  const mine = (await api('/api/users/' + ME.username)).outfits;
+  const ov = document.createElement('div');
+  ov.innerHTML = `<div class="sheet" style="height:auto;max-height:75%">${titleRow('Add to your story')}
+    <div style="padding:6px 16px;color:var(--gray);font-size:13px">Stories disappear after 24 hours.</div>
+    <div class="o-grid" style="padding:10px 16px">${mine.map(o => `<img src="${o.image}" data-sto="${o.id}">`).join('') || '<div class="center-note">Create an outfit first</div>'}</div>
+    <div style="padding:10px"><button class="btn ghost" id="closesheet">Cancel</button></div></div>`;
+  ov.style.cssText = 'position:absolute;inset:0;background:rgba(0,0,0,.35);z-index:50;display:flex;align-items:flex-end';
+  ov.onclick = (ev) => { if (ev.target === ov) ov.remove(); };
+  $app.appendChild(ov);
+  ov.querySelector('#closesheet').onclick = () => ov.remove();
+  ov.querySelectorAll('[data-sto]').forEach(img => img.onclick = async () => {
+    await api('/api/stories', { method: 'POST', body: { outfit_id: img.dataset.sto } });
+    ov.remove(); toast('Added to your story ✓'); route();
+  });
+}
+let storyTimer = null;
+function viewStoryGroup(g) {
+  let i = 0;
+  const show = () => {
+    const s = g.stories[i];
+    if (!s) return closeViewer();
+    api(`/api/stories/${s.id}/view`, { method: 'POST' }).catch(() => {});
+    $app.innerHTML = `<div class="story-viewer" style="background:${s.bg || '#1a1a1a'}">
+      <div class="sprogress">${g.stories.map((_, k) => `<div class="seg ${k < i ? 'done' : ''} ${k === i ? 'live' : ''}"></div>`).join('')}</div>
+      <div class="shead"><img src="${g.user.avatar}"><div><div class="nm">${esc(g.user.display_name)}</div><div class="tm">${ago(s.created_at)}</div></div>
+        ${ME && ME.id === g.user.id ? `<span class="sviews">👁 ${s.views}</span><button id="sdel">${I.trash}</button>` : ''}
+        <button id="sclose">${I.x}</button></div>
+      ${s.outfit_id ? `<img class="simg" src="/api/outfitimg/${s.outfit_id}" data-go="#/outfit/${s.outfit_id}">` : `<div class="stext">${esc(s.text)}</div>`}
+      <div class="stap left" id="sprev"></div><div class="stap right" id="snext"></div>
+      ${s.text && s.outfit_id ? `<div class="scap">${esc(s.text)}</div>` : ''}
+    </div>`;
+    document.getElementById('sclose').onclick = closeViewer;
+    document.getElementById('snext').onclick = () => { clearTimeout(storyTimer); i++; show(); };
+    document.getElementById('sprev').onclick = () => { clearTimeout(storyTimer); if (i > 0) { i--; show(); } };
+    const del = document.getElementById('sdel');
+    if (del) del.onclick = async () => { await api('/api/stories/' + s.id, { method: 'DELETE' }); closeViewer(); toast('Story deleted'); route(); };
+    storyTimer = setTimeout(() => { i++; show(); }, 5000);
+  };
+  const closeViewer = () => { clearTimeout(storyTimer); route(); };
+  show();
+}
+function viewStory() { route(); }
+
+// ---------- لوك (Look) ----------
+const LOOK_W = 400, LOOK_H = 520, LOOK_PAD = 14, LOOK_PIECE = 150;
+function lookTagPositions(pieces) {
+  if (!pieces.length) return [];
+  const xs = pieces.map(p => p.x), ys = pieces.map(p => p.y);
+  const minX = Math.min(...xs, 0), minY = Math.min(...ys, 0);
+  const spanX = Math.max(...xs.map((x, i) => x + LOOK_PIECE * pieces[i].scale), 1) - minX;
+  const spanY = Math.max(...ys.map((y, i) => y + LOOK_PIECE * pieces[i].scale), 1) - minY;
+  const k = Math.min((LOOK_W - LOOK_PAD * 2) / spanX, (LOOK_H - LOOK_PAD * 2) / spanY, 3.0);
+  const offX = (LOOK_W - spanX * k) / 2, offY = (LOOK_H - spanY * k) / 2;
+  return pieces.map(p => ({
+    ...p,
+    left: (offX + (p.x - minX) * k) / LOOK_W * 100,
+    top: (offY + (p.y - minY) * k) / LOOK_H * 100,
+  }));
+}
+function lookClip(o, ad) {
+  const tags = lookTagPositions(o.pieces || []);
+  return `<div class="look-clip ${ad ? 'is-ad' : ''}" ${ad ? `data-lookad="${ad.id}"` : ''}>
+    <div class="look-stage">
+      <div class="look-anim">
+        <img class="look-img" src="${ad ? ad.card.image : o.image}">
+        ${!ad ? tags.map(t => `<button class="look-tag" style="left:${t.left}%;top:${t.top}%" data-ltag="${t.item_id}" title="${esc(t.brand)} ${esc(t.name)}">•</button>`).join('') : ''}
+      </div>
+    </div>
+    <div class="look-rail">
+      ${!ad ? `<button data-llike="${o.id}">${o.liked ? I.heartF : I.heart}<span>${fmtN(o.likes)}</span></button>
+      <button data-lfire="${o.id}">${I.flame}<span>${fmtN(o.fires)}</span></button>
+      <button data-go="#/outfit/${o.id}">${I.comment}<span>${fmtN(o.comments)}</span></button>
+      <button data-lsave="${o.id}">${I.bookmark}<span>حفظ</span></button>` : ''}
+    </div>
+    <div class="look-meta">
+      <div class="creator" data-go="#/user/${ad ? ad.owner.username : o.creator.username}">
+        <img src="${ad ? ad.owner.avatar : o.creator.avatar}"><div><div class="nm">${esc(ad ? ad.owner.display_name : o.creator.display_name)}${ad ? '' : vbadge(o.creator)}</div>
+        <div class="tm">${ad ? '<span class="sp-badge">Sponsored · إعلان ممول</span>' : ago(o.created_at)}</div></div>
+      </div>
+      ${(ad ? ad.name : o.caption) ? `<div class="lcap">${esc(ad ? (ad.name || '') : o.caption)}</div>` : ''}
+      ${ad ? `<button class="chip on" data-adclick="${ad.id}" data-link="${ad.kind === 'outfit' ? '#/outfit/' + ad.ref_id : '#/item/' + ad.ref_id}">شوف اللوك</button>` : ''}
+    </div>
+  </div>`;
+}
+async function viewLook() {
+  const [d, adData] = await Promise.all([
+    api('/api/look'),
+    api('/api/ads/serve?count=3').catch(() => ({ ads: [] })),
+  ]);
+  const clips = [];
+  d.clips.forEach((o, i) => {
+    clips.push(lookClip(o));
+    if ((i + 1) % 3 === 0) {
+      const a = adData.ads[(Math.floor(i / 3)) % adData.ads.length];
+      if (a && !clips.some(c => c.includes(`data-lookad="${a.id}"`))) clips.push(lookClip(null, a));
+    }
+  });
+  $app.innerHTML = `<div class="screen look-screen">
+    <div class="look-head">${titleRow('لوك', `<button class="right-icon" data-go="#/">${I.home}</button>`)}</div>
+    <div class="look-feed" id="lfeed">${clips.join('') || '<div class="center-note">No looks yet</div>'}</div>
+  </div>${nav()}`;
+  document.querySelectorAll('[data-llike]').forEach(b => b.onclick = async () => {
+    if (!ME) return go('#/login');
+    await api(`/api/outfits/${b.dataset.llike}/like`, { method: 'POST' }); viewLook();
+  });
+  document.querySelectorAll('[data-lfire]').forEach(b => b.onclick = async () => {
+    if (!ME) return go('#/login');
+    await api(`/api/outfits/${b.dataset.lfire}/fire`, { method: 'POST' }); viewLook();
+  });
+  document.querySelectorAll('[data-lsave]').forEach(b => b.onclick = () => ME ? saveToCollection(b.dataset.lsave) : go('#/login'));
+  document.querySelectorAll('[data-ltag]').forEach(b => b.onclick = (e) => { e.stopPropagation(); go('#/item/' + b.dataset.ltag); });
+  bindAdCards();
+  // sponsored impressions when a sponsored clip is mostly visible
+  const seen = new Set();
+  const obs = new IntersectionObserver((ents) => {
+    ents.forEach(en => {
+      if (en.isIntersecting && en.intersectionRatio >= 0.5) {
+        const id = en.target.dataset.lookad;
+        if (id && !seen.has(id)) { seen.add(id); api('/api/ads/impressions', { method: 'POST', body: { ids: [id] } }).catch(() => {}); }
+      }
+    });
+  }, { threshold: [0.5] });
+  document.querySelectorAll('[data-lookad]').forEach(el => obs.observe(el));
+}
+
+// ---------- Sponsored ads: promote + my ads + admin ----------
+async function promoteSheet(kind, refId) {
+  let balance = 0;
+  try { balance = (await api('/api/ads/wallet')).balance; } catch {}
+  const ov = document.createElement('div');
+  ov.innerHTML = `<div class="sheet" style="height:auto">${titleRow('📣 Promote (إعلان ممول)')}
+    <form id="prf" style="padding:8px 18px">
+      <div class="info-bar"><span>Your ad balance: <b>${balance.toFixed(2)} EGP</b></span></div>
+      <label>Budget (EGP, min 50)</label><input name="budget" type="number" value="100" min="50" style="width:100%;padding:11px;border:1.5px solid #ddd;border-radius:12px">
+      <label>Duration (days, max 30)</label><input name="days" type="number" value="7" min="1" max="30" style="width:100%;padding:11px;border:1.5px solid #ddd;border-radius:12px">
+      <div id="prerr"></div>
+      <button class="btn">Start campaign</button>
+    </form>
+    <div class="hint">Pricing: 0.10 EGP per view, 1 EGP per tap. Campaigns go live after admin approval.</div>
+    <div style="padding:10px"><button class="btn ghost" id="closesheet">Cancel</button></div></div>`;
+  ov.style.cssText = 'position:absolute;inset:0;background:rgba(0,0,0,.35);z-index:50;display:flex;align-items:flex-end';
+  ov.onclick = (ev) => { if (ev.target === ov) ov.remove(); };
+  $app.appendChild(ov);
+  ov.querySelector('#closesheet').onclick = () => ov.remove();
+  ov.querySelector('#prf').onsubmit = async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    try {
+      await api('/api/ads', { method: 'POST', body: { kind, ref_id: refId, budget: +f.get('budget'), days: +f.get('days') } });
+      ov.remove(); toast('Campaign submitted for approval ✓'); go('#/ads');
+    } catch (ex) { ov.querySelector('#prerr').innerHTML = `<div class="err">${esc(ex.error)}</div>`; }
+  };
+}
+async function viewMyAds() {
+  if (!ME) return go('#/login');
+  const d = await api('/api/ads/mine');
+  const st = (s) => ({ pending: '⏳ Pending approval', active: '🟢 Live', paused: '⏸ Paused', rejected: '🔴 Rejected (refunded)', finished: '✅ Finished' }[s] || s);
+  $app.innerHTML = `<div class="screen">${titleRow('My ads · إعلاناتي')}
+    <div class="ad-balance"><div><div class="lbl">AD BALANCE</div><div class="bal">${d.balance.toFixed(2)} EGP</div></div>
+      <div class="hint" style="padding:0;text-align:right">To top up, contact the admin</div></div>
+    ${d.campaigns.map(c => `<div class="ad-row">
+      <img src="${c.card ? c.card.image : ''}">
+      <div><div class="nm">${esc(c.name || '(no title)')}</div>
+        <div class="pt">${st(c.status)}</div>
+        <div class="pt">👁 ${c.impressions} · 🖱 ${c.clicks} · ${c.spent.toFixed(2)}/${c.budget} EGP</div></div>
+      <span class="tm">${(c.created_at || '').slice(0, 10)}</span>
+    </div>`).join('') || '<div class="center-note">No campaigns yet. Promote one of your outfits or items 📣</div>'}
+  </div>${nav()}`;
+}
+async function viewAdminAds() {
+  if (!ME) return go('#/login');
+  if (!ME.is_admin) return go('#/');
+  const d = await api('/api/admin/ads');
+  const btn = (c, action, label) => `<button class="chip" data-act="${action}" data-cid="${c.id}">${label}</button>`;
+  $app.innerHTML = `<div class="screen">${titleRow('Ads admin · إدارة الإعلانات')}
+    <div class="sec-title">Top up a wallet</div>
+    <form id="topf" style="display:flex;gap:8px;padding:0 16px 14px">
+      <input name="username" placeholder="username" style="flex:1;padding:10px;border:1.5px solid #ddd;border-radius:12px">
+      <input name="amount" type="number" placeholder="EGP" style="width:90px;padding:10px;border:1.5px solid #ddd;border-radius:12px">
+      <button class="chip on">Add</button>
+    </form>
+    <div class="sec-title">Campaigns</div>
+    ${d.campaigns.map(c => `<div class="ad-row">
+      <img src="${c.card ? c.card.image : ''}">
+      <div><div class="nm">${esc(c.name || '(no title)')} <span class="tm">@${esc(c.owner.username)}</span></div>
+        <div class="pt">${c.status} · 👁 ${c.impressions} · 🖱 ${c.clicks} · ${c.spent.toFixed(2)}/${c.budget} EGP</div>
+        <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">
+          ${c.status === 'pending' ? btn(c, 'approve', '✅ Approve') + btn(c, 'reject', '🔴 Reject') : ''}
+          ${c.status === 'active' ? btn(c, 'pause', '⏸ Pause') : ''}
+          ${c.status === 'paused' ? btn(c, 'resume', '▶ Resume') : ''}
+        </div></div>
+    </div>`).join('') || '<div class="center-note">No campaigns</div>'}
+  </div>${nav()}`;
+  document.getElementById('topf').onsubmit = async (e) => {
+    e.preventDefault(); const f = new FormData(e.target);
+    try { const r = await api('/api/admin/wallet', { method: 'POST', body: { username: f.get('username'), amount: +f.get('amount') } }); toast('New balance: ' + r.balance.toFixed(2) + ' EGP'); }
+    catch (ex) { toast(ex.error); }
+  };
+  document.querySelectorAll('[data-act]').forEach(b => b.onclick = async () => {
+    await api(`/api/admin/ads/${b.dataset.cid}/${b.dataset.act}`, { method: 'POST' });
+    viewAdminAds();
+  });
+}

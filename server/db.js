@@ -40,7 +40,23 @@ CREATE TABLE IF NOT EXISTS messages(id TEXT PRIMARY KEY, chat_id TEXT, sender_id
   created_at TEXT DEFAULT (datetime('now')));
 CREATE TABLE IF NOT EXISTS notifications(id TEXT PRIMARY KEY, user_id TEXT, kind TEXT, actor_id TEXT, ref_id TEXT,
   text TEXT, read INTEGER DEFAULT 0, created_at TEXT DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS stories(
+  id TEXT PRIMARY KEY, user_id TEXT, outfit_id TEXT, text TEXT DEFAULT '', bg TEXT DEFAULT '',
+  expires_at TEXT, created_at TEXT DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS story_views(user_id TEXT, story_id TEXT, created_at TEXT DEFAULT (datetime('now')),
+  PRIMARY KEY(user_id, story_id));
+CREATE TABLE IF NOT EXISTS ads_campaigns(
+  id TEXT PRIMARY KEY, user_id TEXT, kind TEXT, ref_id TEXT, name TEXT DEFAULT '',
+  budget REAL DEFAULT 0, days INTEGER DEFAULT 7, status TEXT DEFAULT 'pending',
+  spent REAL DEFAULT 0, impressions INTEGER DEFAULT 0, clicks INTEGER DEFAULT 0,
+  ends_at TEXT, created_at TEXT DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS ad_wallet(user_id TEXT PRIMARY KEY, balance REAL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS ad_events(id TEXT PRIMARY KEY, campaign_id TEXT, kind TEXT,
+  created_at TEXT DEFAULT (datetime('now')));
 `);
+
+// lightweight migrations for DBs created before these columns existed
+try { db.exec('ALTER TABLE users ADD COLUMN is_admin INTEGER DEFAULT 0'); } catch {}
 
 const id = () => crypto.randomBytes(6).toString('base64url');
 const hash = (p) => crypto.createHash('sha256').update(p).digest('hex');
@@ -151,3 +167,9 @@ function datetime_in(days) {
 }
 seed();
 module.exports = { db, id, hash };
+
+// لوك challenges + votes
+try { db.exec("ALTER TABLE challenges ADD COLUMN kind TEXT DEFAULT 'open'"); } catch {}
+try { db.exec("ALTER TABLE challenges ADD COLUMN item_id TEXT"); } catch {}
+db.exec(`CREATE TABLE IF NOT EXISTS challenge_votes(challenge_id TEXT, outfit_id TEXT, user_id TEXT,
+  created_at TEXT DEFAULT (datetime('now')), PRIMARY KEY(challenge_id, outfit_id, user_id));`);
